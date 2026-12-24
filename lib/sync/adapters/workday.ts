@@ -143,28 +143,55 @@ interface WorkdayDetailResponse {
   }
 }
 
+/** What a failed request looked like, for the source's sync_runs.error. */
+type Fetched<T> = { ok: true; data: T } | { ok: false; reason: string }
+
+/** First bytes of an error body, on one line: enough to tell a WAF page from
+ *  a Workday error object. */
+async function bodySnippet(res: Response): Promise<string> {
+  try {
+    const text = (await res.text()).replace(/\s+/g, ' ').trim()
+    return text ? ` "${text.slice(0, 120)}${text.length > 120 ? '…' : ''}"` : ''
+  } catch {
+    return ''
+  }
+}
+
 /**
  * The two CXS endpoints take opposite methods -- verified against the real
  * API, 24 Sep 2026:
  *   list   (`/jobs`)          POST with a JSON body; a GET returns 400
  *   detail (`/job/<path>`)    GET;                   a POST returns 400
  *
- * A non-2xx response returns null even when its body parses: Workday's 400
+ * A non-2xx response is a failure even when its body parses: Workday's 400
  * carries a JSON error object ({"errorCode":"HTTP_400",...}), and treating
  * that as a successful payload is exactly what used to crash the adapter.
+ * Every failure carries its reason (status, server, body start, or the
+ * transport error) so a source's run error says why, not just that it failed.
  */
-async function fetchJson<T>(url: string, init: { method: 'GET' } | { method: 'POST'; body: unknown }): Promise<T | null> {
+async function fetchJson<T>(
+  url: string,
+  init: { method: 'GET' } | { method: 'POST'; body: unknown }
+): Promise<Fetched<T>> {
+  let reason = 'no response'
   const res = await fetchPublicUrl(new URL(url), {
     timeoutMs: REQUEST_TIMEOUT_MS,
     headers: REQUEST_HEADERS,
     method: init.method,
     body: init.method === 'POST' ? JSON.stringify(init.body) : undefined,
+    onFailure: (r) => {
+      reason = r
+    },
   })
-  if (!res || !res.ok) return null
+  if (!res) return { ok: false, reason }
+  if (!res.ok) {
+    const server = res.headers.get('server')
+    return { ok: false, reason: `HTTP ${res.status}${server ? ` from ${server}` : ''}${await bodySnippet(res)}` }
+  }
   try {
-    return (await res.json()) as T
+    return { ok: true, data: (await res.json()) as T }
   } catch {
-    return null
+    return { ok: false, reason: `HTTP ${res.status} but the body was not JSON` }
   }
 }
 
@@ -172,16 +199,18 @@ async function fetchList(
   endpoint: string,
   offset: number,
   appliedFacets: Record<string, string[]>
-): Promise<WorkdayListResponse | null> {
+): Promise<Fetched<WorkdayListResponse>> {
   const page = await fetchJson<WorkdayListResponse>(`${endpoint}/jobs`, {
     method: 'POST',
     body: { appliedFacets, limit: PAGE_SIZE, offset, searchText: '' },
   })
-  return page && Array.isArray(page.jobPostings) ? page : null
+  if (page.ok && !Array.isArray(page.data.jobPostings)) return { ok: false, reason: 'response had no jobPostings list' }
+  return page
 }
 
 async function fetchDetail(endpoint: string, externalPath: string): Promise<WorkdayDetailResponse | null> {
-  const detail = await fetchJson<WorkdayDetailResponse>(`${endpoint}${externalPath}`, { method: 'GET' })
+  const res = await fetchJson<WorkdayDetailResponse>(`${endpoint}${externalPath}`, { method: 'GET' })
+  const detail = res.ok ? res.data : null
   // Shape-checked, not just parse-checked: a posting with no jobPostingInfo
   // (or no apply URL) is skipped, never allowed to throw out of the adapter
   // and fail every other posting from the same source.
@@ -204,8 +233,9 @@ export const workdayAdapter: Adapter = {
     const facetConfig = locationFacetConfig(source)
     if (facetConfig) {
       // One unfiltered page, read only for its facets block.
-      const probe = await fetchList(source.endpoint, 0, {})
-      if (!probe) throw new Error(`Workday list request failed for ${source.slug} while reading facets`)
+      const probed = await fetchList(source.endpoint, 0, {})
+      if (!probed.ok) throw new Error(`Workday list request failed for ${source.slug} while reading facets: ${probed.reason}`)
+      const probe = probed.data
       const ids = resolveFacetIds(probe.facets ?? [], facetConfig)
       if (ids === null) {
         throw new Error(`Workday tenant for ${source.slug} has no "${facetConfig.parameter}" facet; check config.location_facet`)
@@ -218,8 +248,9 @@ export const workdayAdapter: Adapter = {
     }
 
     for (;;) {
-      const page = await fetchList(source.endpoint, offset, appliedFacets)
-      if (!page) throw new Error(`Workday list request failed for ${source.slug} at offset ${offset}`)
+      const fetched = await fetchList(source.endpoint, offset, appliedFacets)
+      if (!fetched.ok) throw new Error(`Workday list request failed for ${source.slug} at offset ${offset}: ${fetched.reason}`)
+      const page = fetched.data
 
       if (total === null) total = page.total
 

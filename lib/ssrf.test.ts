@@ -185,3 +185,42 @@ describe('fetchPublicUrl', () => {
     expect(await fetchPublicUrl(new URL('https://public.test/job'), OPTS)).toBeNull()
   })
 })
+
+describe('fetchPublicUrl — onFailure reasons', () => {
+  beforeEach(() => {
+    vi.mocked(dns.lookup).mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never)
+    vi.stubGlobal('fetch', vi.fn())
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('reports a host that resolves privately', async () => {
+    vi.mocked(dns.lookup).mockResolvedValue([{ address: '10.0.0.1', family: 4 }] as never)
+    const onFailure = vi.fn()
+    expect(await fetchPublicUrl(new URL('https://internal.test/'), { timeoutMs: 1000, headers: {}, onFailure })).toBeNull()
+    expect(onFailure).toHaveBeenCalledWith('host internal.test did not resolve to a public address')
+  })
+
+  it('reports the underlying network error', async () => {
+    vi.mocked(fetch).mockRejectedValue(new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND') }))
+    const onFailure = vi.fn()
+    expect(await fetchPublicUrl(new URL('https://example.test/'), { timeoutMs: 1000, headers: {}, onFailure })).toBeNull()
+    expect(onFailure).toHaveBeenCalledWith('network error: getaddrinfo ENOTFOUND')
+  })
+
+  it('reports a redirect loop', async () => {
+    vi.mocked(fetch).mockImplementation(async () => new Response(null, { status: 302, headers: { location: '/again' } }))
+    const onFailure = vi.fn()
+    expect(await fetchPublicUrl(new URL('https://example.test/'), { timeoutMs: 1000, headers: {}, onFailure })).toBeNull()
+    expect(onFailure).toHaveBeenCalledWith('more than 3 redirects')
+  })
+
+  it('does not call onFailure for a response, even a 4xx', async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response('no', { status: 403 }))
+    const onFailure = vi.fn()
+    const res = await fetchPublicUrl(new URL('https://example.test/'), { timeoutMs: 1000, headers: {}, onFailure })
+    expect(res?.status).toBe(403)
+    expect(onFailure).not.toHaveBeenCalled()
+  })
+})
