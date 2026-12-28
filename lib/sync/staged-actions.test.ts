@@ -1,6 +1,18 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { approveStaged, editStaged, rejectStaged, bulkAction, isRejectReason, parseRejectComment, recheckPending, restoreFiltered } from './staged-actions'
 import { fakeDb, type Handler, type Op } from './test-helpers/fake-db'
+
+// The fixtures close on 2026-12-01. The sync removes a job that closes
+// within 14 days, so without a fixed clock these tests start failing once
+// that date is less than 14 days away. Only Date is faked; timers and
+// promises run normally.
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-10-15T00:00:00+11:00'))
+})
+afterAll(() => {
+  vi.useRealTimers()
+})
 
 const NORMALISED = {
   title: 'Graduate Program',
