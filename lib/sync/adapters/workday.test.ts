@@ -148,6 +148,25 @@ describe('workdayAdapter', () => {
     await expect(workdayAdapter.fetch(SOURCE)).rejects.toThrow(/list request failed/)
   })
 
+  it('names the status, server and body start when the list request is refused', async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      new Response('<html><body>Access Denied</body></html>', { status: 403, headers: { server: 'AkamaiGHost' } })
+    )
+    await expect(workdayAdapter.fetch(SOURCE)).rejects.toThrow(
+      /list request failed for .* at offset 0: HTTP 403 from AkamaiGHost "<html><body>Access Denied<\/body><\/html>"/
+    )
+  })
+
+  it('names the transport error when the list request gets no response', async () => {
+    vi.mocked(fetch).mockRejectedValue(new TypeError('fetch failed', { cause: new Error('connect ECONNRESET') }))
+    await expect(workdayAdapter.fetch(SOURCE)).rejects.toThrow(/at offset 0: network error: connect ECONNRESET/)
+  })
+
+  it('says when a 200 list response is not JSON', async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response('<html>challenge</html>', { status: 200 }))
+    await expect(workdayAdapter.fetch(SOURCE)).rejects.toThrow(/at offset 0: HTTP 200 but the body was not JSON/)
+  })
+
   it('skips a posting whose detail call fails, without failing the whole source', async () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce(jsonResponse(workdayList))

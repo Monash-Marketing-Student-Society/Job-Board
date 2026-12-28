@@ -99,6 +99,11 @@ const MAX_REDIRECTS = 3
  * a non-http(s) scheme, or a network error. Callers treat null as "no data"
  * rather than surfacing why, so this cannot be used to probe the network.
  *
+ * `onFailure` reports why a null came back. It exists for the sync worker,
+ * whose errors are read only by admins (sync_runs.error); never pass it from
+ * a route that answers a public request, or the reason becomes the probe the
+ * paragraph above rules out.
+ *
  * Residual risk worth naming: DNS is resolved here and again by fetch, so a
  * record with a very short TTL could in principle answer differently between
  * the two (classic rebinding). Eliminating that means connecting to a pinned
@@ -118,13 +123,19 @@ export async function fetchPublicUrl(
      *  implementation. */
     method?: string
     body?: string
+    /** Worker-only: why the result is null. See the note above. */
+    onFailure?: (reason: string) => void
   }
 ): Promise<Response | null> {
   let url = initial
+  const fail = (reason: string): null => {
+    init.onFailure?.(reason)
+    return null
+  }
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    if (!['http:', 'https:'].includes(url.protocol)) return null
-    if (!(await isPublicHostname(url.hostname))) return null
+    if (!['http:', 'https:'].includes(url.protocol)) return fail(`unsupported scheme ${url.protocol}`)
+    if (!(await isPublicHostname(url.hostname))) return fail(`host ${url.hostname} did not resolve to a public address`)
 
     const controller = new AbortController()
     const timeoutId = setTimeout(() => controller.abort(), init.timeoutMs)
@@ -138,8 +149,10 @@ export async function fetchPublicUrl(
         body: init.body,
         redirect: 'manual',
       })
-    } catch {
-      return null
+    } catch (err) {
+      if (controller.signal.aborted) return fail(`no response within ${init.timeoutMs / 1000}s`)
+      const cause = err instanceof Error ? ((err.cause as Error | undefined)?.message ?? err.message) : String(err)
+      return fail(`network error: ${cause}`)
     } finally {
       clearTimeout(timeoutId)
     }
@@ -152,9 +165,9 @@ export async function fetchPublicUrl(
     try {
       url = new URL(location, url) // resolves relative Location headers
     } catch {
-      return null
+      return fail(`invalid redirect location ${location.slice(0, 80)}`)
     }
   }
 
-  return null // redirect limit reached
+  return fail(`more than ${MAX_REDIRECTS} redirects`)
 }
