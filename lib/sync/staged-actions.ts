@@ -284,6 +284,7 @@ export async function bulkAction(
 const REASON_FOR_RULE: Record<TargetRule, RejectReason> = {
   too_senior_title: 'too_senior',
   experience_required: 'experience_required',
+  background_preferred: 'experience_required',
   location: 'irrelevant',
   excluded_field: 'irrelevant',
   not_marketing: 'irrelevant',
