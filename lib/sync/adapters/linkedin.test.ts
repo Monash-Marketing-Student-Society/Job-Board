@@ -9,7 +9,7 @@ import {
   type LinkedInDeps,
   type LinkedInRecord,
 } from './linkedin'
-import { LIMIT_PER_INPUT, MONTHLY_RECORD_CAP, searchInputs } from './linkedin-config'
+import { LIMIT_PER_INPUT, MONTHLY_RECORD_CAP, searchInputs, TRIAL_LIMIT_PER_INPUT } from './linkedin-config'
 import type { AdapterContext, CompanyStore, SnapshotLedger, SourceRow } from './types'
 import { assessTarget } from '../target'
 import { normaliseLinkedInPosting, type LinkedInRawPosting } from '../normalise'
@@ -79,6 +79,41 @@ describe('linkedin config', () => {
   })
 })
 
+// MMSS search trial (docs/mmss/ROADMAP.md B4): off by default.
+describe('linkedin config — search trial', () => {
+  const pairs = (trial: boolean) => searchInputs({ trial }).map((i) => `${i.location}|${i.keyword}`)
+
+  it('is off unless asked for: the default inputs are unchanged', () => {
+    expect(pairs(false)).toEqual(searchInputs().map((i) => `${i.location}|${i.keyword}`))
+    expect(pairs(false)).toContain('Sydney|marketing coordinator')
+  })
+
+  it('swaps exactly the four named city/keyword pairs and nothing else', () => {
+    const before = pairs(false)
+    const after = pairs(true)
+    expect(after).toHaveLength(24)
+    expect(new Set(after).size).toBe(24) // no duplicate pairs
+    const removed = before.filter((p) => !after.includes(p)).sort()
+    const added = after.filter((p) => !before.includes(p)).sort()
+    expect(removed).toEqual([
+      'Melbourne|digital marketing assistant',
+      'Melbourne|marketing coordinator',
+      'Sydney|communications assistant',
+      'Sydney|marketing coordinator',
+    ])
+    expect(added).toEqual([
+      'Melbourne|graphic design intern',
+      'Melbourne|part-time marketing assistant',
+      'Sydney|pr intern',
+      'Sydney|product marketing intern',
+    ])
+  })
+
+  it('costs no more than 360 records a run, the plan budget', () => {
+    expect(searchInputs({ trial: true }).length * TRIAL_LIMIT_PER_INPUT).toBe(360)
+  })
+})
+
 describe('affordableLimit', () => {
   it('uses the wanted limit when the month has room', () => {
     expect(affordableLimit(0, 4000, 24, 16)).toBe(16)
@@ -118,6 +153,16 @@ describe('toPostings', () => {
 })
 
 describe('linkedin adapter fetch', () => {
+  it('uses the trial searches and a limit of 15 when config.search_trial is on', async () => {
+    const { deps, calls } = fakeApi([json(200, RECORDS)])
+    const source = { ...SOURCE, config: { ...SOURCE.config, search_trial: true } }
+    await createLinkedInAdapter(deps).fetch(source, ctx(fakeLedger()))
+    expect(calls[0].url).toContain('limit_per_input=15')
+    const sent = JSON.parse(String(calls[0].init?.body)) as Array<{ keyword: string; location: string }>
+    expect(sent.some((i) => i.location === 'Sydney' && i.keyword === 'pr intern')).toBe(true)
+    expect(sent.some((i) => i.location === 'Sydney' && i.keyword === 'marketing coordinator')).toBe(false)
+  })
+
   it('triggers every input, polls until the snapshot is ready, and records the spend', async () => {
     const { deps, calls } = fakeApi([json(202, { status: 'running' }), json(200, RECORDS)])
     const ledger = fakeLedger({ recentPostingIds: vi.fn().mockResolvedValue(['111', '222']) })

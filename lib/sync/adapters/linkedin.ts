@@ -49,6 +49,7 @@ import {
   MAX_EXCLUDED_IDS,
   MONTHLY_RECORD_CAP,
   searchInputs,
+  TRIAL_LIMIT_PER_INPUT,
   type LinkedInSearchInput,
 } from './linkedin-config'
 import {
@@ -301,9 +302,12 @@ export function createLinkedInAdapter(deps: LinkedInDeps = defaultDeps): Adapter
         snapshotId = resumable.snapshotId
       } else {
         const cap = configNumber(source, 'monthly_cap', MONTHLY_RECORD_CAP)
-        const wanted = configNumber(source, 'limit_per_input', LIMIT_PER_INPUT)
+        // The search trial (config.search_trial) swaps four searches and
+        // caps every input at 15 unless limit_per_input says otherwise.
+        const trial = source.config.search_trial === true
+        const wanted = configNumber(source, 'limit_per_input', trial ? TRIAL_LIMIT_PER_INPUT : LIMIT_PER_INPUT)
         const exclude = await ledger.recentPostingIds(MAX_EXCLUDED_IDS)
-        const inputs = searchInputs().map((input) => (exclude.length > 0 ? { ...input, jobs_to_not_include: exclude } : input))
+        const inputs = searchInputs({ trial }).map((input) => (exclude.length > 0 ? { ...input, jobs_to_not_include: exclude } : input))
         const used = await ledger.recordsThisMonth()
         const limit = affordableLimit(used, cap, inputs.length, wanted)
         if (limit === null) {
