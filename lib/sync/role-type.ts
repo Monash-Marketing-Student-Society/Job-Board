@@ -49,12 +49,28 @@ const ADMIN_TITLE_PHRASES = [
   'receptionist',
 ]
 
+// MMSS filter review, Jan 2027 (R4): office and inventory support. Only a
+// title with no marketing word -- "Marketing & Team Assistant" stays.
+const SUPPORT_TITLE_PHRASES = [
+  'team assistant', 'office assistant', 'office coordinator', 'account support', 'data entry',
+  'inventory coordinator', 'inventory controller', 'inventory analyst',
+]
+const MARKETING_TITLE = /\b(?:marketing|brand|campaigns?|social|content|communications?|advertising|media|public\s+relations|pr|creative|digital|events?)\b/i
+
+// A "Program Coordinator" whose description is executive support for a
+// program office ("EA for the program", "PMO") rather than running a
+// marketing program (R4).
+const PROGRAM_COORDINATOR = /^\s*program(?:me)?\s+coordinator\s*$/i
+const PROGRAM_OFFICE_SUPPORT = /\b(?:PMO|VMO|program(?:me)?\s+management\s+office|EA\s+(?:to|for)\s+the|executive\s+assistant\s+(?:to|for))\b/
+
 // Product, data-engineering and technology roles with business-sounding
 // titles. Market research and consumer insights stay ("Consumer Data
 // Insights", "Research Analyst"): those are marketing.
 const TECH_TITLE_PHRASES = [
   'product manager', 'product owner', 'business intelligence', 'functional analyst',
   'technology graduate', 'technology intern', 'technology internship',
+  // MMSS filter review, Jan 2027 (R3): technical delivery.
+  'solutions architect', 'solution architect', 'technical business analyst', 'systems analyst', 'technical analyst',
 ]
 
 // Sales roles count only as an entry route: a graduate program or
@@ -127,6 +143,11 @@ export function roleTypeRule(job: RoleTypeInput): RoleTypeHit | null {
 
   const admin = firstMatch(job.title, ADMIN_TITLE_PHRASES)
   if (admin) return { rule: 'admin_role', evidence: admin }
+  const support = MARKETING_TITLE.test(job.title) ? null : firstMatch(job.title, SUPPORT_TITLE_PHRASES)
+  if (support) return { rule: 'admin_role', evidence: support }
+  if (PROGRAM_COORDINATOR.test(job.title) && job.description && PROGRAM_OFFICE_SUPPORT.test(plainText(job.description))) {
+    return { rule: 'admin_role', evidence: 'Program coordinator providing program-office support' }
+  }
 
   const tech = firstMatch(job.title, TECH_TITLE_PHRASES)
   if (tech) return { rule: 'tech_title', evidence: tech }
