@@ -348,3 +348,33 @@ describe('assessTarget — degree and technical skills', () => {
     expect(assessTarget(job({ description: '<li>Degree in business, marketing or engineering</li>' })).verdict).toBe('pass')
   })
 })
+
+// MMSS filter review, Jan 2027 (docs/mmss/ROADMAP.md B2, R8 / cases M30-M32, M47).
+describe('assessTarget — sales duties and broad programs', () => {
+  const intern = { title: 'Sales and Marketing Intern', jobType: 'internship' as const, tags: ['Sales' as const] }
+
+  it('pure sales under a Sales and Marketing title is out (M30)', () => {
+    const description = 'Cold call prospects all day. Meet individual sales quotas and close deals. No campaign or research work.'
+    expect(assessTarget(job({ ...intern, description })).rule).toBe('sales_role')
+  })
+
+  it('a trained B2B mix stays (M31)', () => {
+    const description = 'Structured training. Research B2B audiences, draft proposals and create content for a joint marketing campaign.'
+    expect(assessTarget(job({ ...intern, title: 'B2B Sales and Marketing Intern', description })).verdict).not.toBe('reject')
+  })
+
+  it('unclear duties go to review (M32)', () => {
+    const description = 'Join our sales and marketing team. Duties will depend on placement.'
+    expect(assessTarget(job({ ...intern, description })).verdict).toBe('unsure')
+  })
+
+  it('a broad graduate program with no stream named goes to review (M47)', () => {
+    const description = 'You may rotate through many teams. Streams have not been confirmed.'
+    expect(assessTarget(job({ title: 'Graduate Program', jobType: 'graduate', tags: [], description })).verdict).toBe('unsure')
+  })
+
+  it('a graduate program naming a marketing stream passes', () => {
+    const description = 'Rotations across brand, customer and digital marketing.'
+    expect(assessTarget(job({ title: 'Graduate Program', jobType: 'graduate', tags: [], description })).verdict).toBe('pass')
+  })
+})
