@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { buildDigest, needsDigest, runLabel, sendRunDigest, loadHeldSince, type HeldJob } from './digest'
+import { buildDigest, needsDigest, runLabel, sendRunDigest, loadHeldSince, loadProblemStreaks, type HeldJob, type Streaks } from './digest'
 import { emptyCounts } from './run'
 import type { WorkerSummary } from './worker'
 import { PARTNERSHIPS_EMAIL } from '../utils'
@@ -67,17 +67,41 @@ describe('buildDigest', () => {
 
   it('summarises the run in the subject', () => {
     expect(buildDigest([ok()], [HELD], 'https://x.test', RUN).subject).toBe('Job sync, Wed, 30 Sept: 1 to review')
-    expect(buildDigest([ok({ error: 'boom' })], [], 'https://x.test', RUN).subject).toMatch(/1 source need attention/)
+    expect(buildDigest([ok({ error: 'boom' })], [], 'https://x.test', RUN).subject).toMatch(/1 NEW source problem$/)
   })
 
   it('names a broken source and what went wrong', () => {
     const { text } = buildDigest([ok({ error: 'Workday list request failed' })], [], 'https://x.test', RUN)
-    expect(text).toContain('Unilever: Run failed: Workday list request failed')
+    expect(text).toContain('Unilever: New tonight. Run failed: Workday list request failed')
   })
 
   it('explains a tripped zero guard, including that nothing was expired', () => {
     const { text } = buildDigest([ok({ zeroGuardTripped: true, counts: { ...emptyCounts(), seen: 0 } })], [], 'https://x.test', RUN)
     expect(text).toMatch(/Returned 0 postings, far below usual.*not expired/)
+  })
+
+  it('separates new problems from ongoing ones, new first, and counts both in the subject', () => {
+    const streaks: Streaks = new Map([
+      ['telstra', { runs: 38, since: new Date('2026-11-16T15:00:00Z') }],
+      ['unilever', { runs: 1, since: RUN }],
+    ])
+    const { subject, text } = buildDigest(
+      [ok({ slug: 'telstra', name: 'Telstra', error: 'HTTP 429' }), ok({ error: 'HTTP 500' })],
+      [],
+      'https://x.test',
+      RUN,
+      streaks
+    )
+    expect(subject).toBe('Job sync, Wed, 30 Sept: 1 NEW source problem, 1 source still broken')
+    const newAt = text.indexOf('Unilever: New tonight. Run failed: HTTP 500')
+    const oldAt = text.indexOf('Telstra: Ongoing: 38 runs in a row since 17 Nov. Run failed: HTTP 429')
+    expect(newAt).toBeGreaterThan(-1)
+    expect(oldAt).toBeGreaterThan(newAt)
+  })
+
+  it('treats a problem with no recorded history as new', () => {
+    const { text } = buildDigest([ok({ error: 'x' })], [], 'https://x.test', RUN, new Map())
+    expect(text).toContain('New tonight.')
   })
 
   // Titles are scraped from third-party sites. A hostile one must arrive as
@@ -145,5 +169,38 @@ describe('sendRunDigest', () => {
     expect(await sendRunDigest(heldDb(), [ok()], RUN, { enabled: true, appUrl: 'https://x.test', send })).toEqual({
       failed: 'RESEND_API_KEY is not set',
     })
+  })
+})
+
+describe('loadProblemStreaks', () => {
+  const row = (slug: string, at: string, problem: 'error' | 'zero' | null) => ({
+    started_at: at,
+    error: problem === 'error' ? 'boom' : null,
+    zero_guard_tripped: problem === 'zero',
+    sources: { slug },
+  })
+
+  it('counts consecutive problem runs back to the latest clean one, newest first', async () => {
+    const { db, log } = fakeDb(() => ({
+      data: [
+        row('telstra', '2026-12-31T15:00:00Z', 'error'),
+        row('nine', '2026-12-31T15:00:00Z', null),
+        row('telstra', '2026-12-30T15:00:00Z', 'zero'),
+        row('nine', '2026-12-30T15:00:00Z', 'error'),
+        row('telstra', '2026-12-29T15:00:00Z', 'error'),
+        row('telstra', '2026-12-28T15:00:00Z', null),
+        row('telstra', '2026-12-27T15:00:00Z', 'error'),
+      ],
+    }))
+    const streaks = await loadProblemStreaks(db, new Date('2027-01-01T00:00:00Z'))
+
+    expect(streaks.get('telstra')).toEqual({ runs: 3, since: new Date('2026-12-29T15:00:00Z') })
+    expect(streaks.has('nine')).toBe(false) // latest run was clean
+    expect(log[0].table).toBe('sync_runs')
+  })
+
+  it('returns no streaks instead of throwing when the query fails', async () => {
+    const { db } = fakeDb(() => ({ data: null, error: { message: 'down' } }))
+    expect((await loadProblemStreaks(db)).size).toBe(0)
   })
 })
