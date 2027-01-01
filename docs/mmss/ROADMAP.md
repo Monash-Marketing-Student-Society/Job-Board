@@ -9,9 +9,9 @@
 | State | Offline implementation in progress. Nothing enabled in production by this work. |
 | Baseline | `main` f1e8393. Frozen export check passes (804 / 1,019; 66-29-5; 123 vs 118; 30; 16-16-42-9). |
 | Acceptance cases | 36 / 51 on f1e8393. **51 / 51** with #159-#162, #164, #165 merged together (checked in a scratch merge). |
-| Open PRs | Filter: #159 B1a, #160 B1b, #161 R5, #162 R2-R4, #164 R8+M47, #165 R1, #168 B4 (off by default). Ops: #163 O1, #166 O2, #167 O3. Merge any order; #160 and #164 touch adjacent lines (one-line conflict on the second), and several PRs append to target.test.ts. After merging: redeploy the worker, then Recheck. |
+| Open PRs | Filter: #159 B1a, #160 B1b, #161 R5, #162 R2-R4, #164 R8+M47, #165 R1, #168 B4 (off by default), #169 B3 (migration 0062 first). Ops: #163 O1, #166 O2, #167 O3. Merge any order; #160 and #164 touch adjacent lines (one-line conflict on the second), and several PRs append to target.test.ts. After merging: redeploy the worker, then Recheck. |
 | Combined replay | All formats 123/241 (51.0%) → 122/214 (57.0%). Priority group 66/100 (66.0%) → 65/91 (71.4%). 26 of 118 fit declines caught; 1 approval removed (duplicate Kieser ad, intended); 3 approvals pass → unsure (still reviewed). |
-| Next action | B3 reviewer workflow (reason list, evidence line, queue by age, 24 h / 48 h flags). |
+| Next action | Maintainer: apply migration 0062, merge PRs, redeploy worker, Recheck. Reviewers: stage A calibration (20 listings). Then stage C on the first Monday/Thursday batch after release, using the queries in **Measurement** below. |
 
 ### Owner decisions taken from the handoff (1 Jan 2027)
 
@@ -35,9 +35,45 @@
 | B2 | Unrelated programs (R2), technical delivery (R3), office support (R4) | PR open | #162 | M49, M50 pass; replay +12 fit declines, 0 approvals lost |
 | B2 | Broad graduate intake without a stream to review | PR open | #164 | M47 pass; 3 approvals pass → unsure, nothing removed |
 | B2 | Regional work base (R1) | PR open | #165 | M39-M41 pass; replay +6 fit declines (ChatGPT's six), 0 approvals lost |
-| B3 | Reviewer workflow: reason list, evidence line, queue by age, 24 h / 48 h flags | Planned | | |
+| B3 | Reviewer workflow: reason list, queue by age, 24 h / 48 h flags, estimated-date marker | PR open | #169 | Migration 0062 must be applied first. Not browser-checked (local DB behind): check Vercel preview. Evidence line for `unsure` holds not stored yet (needs a column): follow-up |
 | B4 | Per-city search trial config (disabled) | PR open | #168 | Uniform limit 15 (Bright Data takes one limit per trigger): 24 x 15 = 360 / run |
 | C-F | Live comparison, release decisions, refinement, handover | Waiting: fresh batches + maintainer | | |
+
+
+### Measurement (read-only SQL for stages C-F)
+
+Run in the Supabase SQL editor after each scheduled search. Automatic closures are always kept apart from fit declines.
+
+```sql
+-- 1. Outcomes of referrals since a date (priority group flagged), one row per outcome
+select case when status = 'pending' then 'pending'
+            when status = 'approved' then 'approved'
+            when reviewed_by is null then 'closed_auto'
+            else 'declined:' || coalesce(reject_reason, 'none') end as outcome,
+       (normalised->>'job_type' in ('internship','graduate','part-time')
+        or normalised->>'title' ~* '\m(intern|internship|grad|graduate|vacationer|part[ -]time)\M') as priority,
+       count(*)
+from staged_jobs where created_at >= '2027-01-04'
+group by 1, 2 order by 2 desc, 3 desc;
+
+-- 2. Share reviewed within 24 h, and closed before review
+select count(*) filter (where status <> 'pending' and reviewed_by is not null
+                          and updated_at - created_at <= interval '24 hours') * 100.0 / nullif(count(*), 0) as pct_reviewed_24h,
+       count(*) filter (where status = 'rejected' and reviewed_by is null) * 100.0 / nullif(count(*), 0) as pct_closed_before_review
+from staged_jobs where created_at >= '2027-01-04';
+
+-- 3. Search trial: approvals per 100 billed records, by city and search (LinkedIn)
+with q as (
+  select raw->'discovery_input'->>'location' as city, raw->'discovery_input'->>'keyword' as search, status, reviewed_by
+  from staged_jobs j join sources s on s.id = j.source_id
+  where s.slug = 'linkedin' and j.created_at >= '2027-01-04')
+select city, search, count(*) as queued,
+       count(*) filter (where status = 'approved') as approved,
+       count(*) filter (where status = 'rejected' and reviewed_by is not null) as declined,
+       count(*) filter (where status = 'rejected' and reviewed_by is null) as closed_auto
+from q group by 1, 2 order by approved desc;
+-- Billed records per run: brightdata_snapshots.records where kind = 'jobs'.
+```
 
 \* B1a's one changed approval is a duplicate Kieser "Events Coordinator" ad (the other copy was rejected); it requires a qualification AND 1+ years, so the removal is intended.
 
@@ -60,6 +96,7 @@ Replay method: each checkout's `assessTarget` over the 804 queued and 978 still-
 | 1-2 Jan 2027 | B1a, B1b, B2 | experience.ts, background.ts, target.ts, role-type.ts (+ tests) | tsc, lint, full suite, build pass on each branch | +21 fit declines caught, 0 approvals lost (sum of PRs; overlaps possible) | Owner confirmed preference rule ("a preferred background means they want that experience"); newsroom experience excluded from it | R8 sales duties |
 | 2 Jan 2027 | B2, B4, O1-O3 | role-type.ts, target.ts, location.ts, linkedin(-config).ts (+ tests) | Full suite, tsc, lint, build pass per branch; scratch merge of all filter PRs: 1141 tests, 51/51 cases | Combined: +26 fit declines, 1 intended approval removal, 0 unexplained losses | Search trial built off by default (uniform limit 15 instead of mixed limits); ops PRs #163 #166 #167 from the status-review session | B3 |
 
+| 2 Jan 2027 | B3 | staged-jobs-table.tsx, staged-actions.ts, review-age.ts, migration 0062 (+ tests) | Full suite, tsc, lint, build pass | n/a (workflow) | Specific reasons; 'irrelevant' retired from the menu but kept valid; oldest-first queue with 24 h / 48 h badges | Maintainer release steps; reviewer calibration |
 ---
 
 
