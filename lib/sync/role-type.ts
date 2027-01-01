@@ -71,6 +71,32 @@ export function isSalesTitle(title: string): boolean {
   return matchesAny(title, SALES_TITLE_WORDS) && !matchesAny(title, SALES_MARKETING_WORDS)
 }
 
+/**
+ * What a sales-titled role actually does (MMSS filter review, Jan 2027, R8).
+ * Any title with a sales word, a program or a "Sales & Marketing" one
+ * included: a description that is cold calls, quotas and closing with no
+ * campaign, research, proposal or content work is pure sales ('reject');
+ * one that names neither kind of duty can't be judged ('unsure', to
+ * review). A genuine mix -- "research B2B audiences, draft proposals" --
+ * is left alone, as is a description that isn't there at all.
+ */
+const SALES_DUTIES = /\b(?:cold[- ]call(?:s|ing)?|quotas?|sales\s+targets?|kpis?|clos(?:e|ing)\s+(?:deals|sales)|prospect(?:s|ing)?|pipeline|door[- ]to[- ]door|commission|upsell(?:ing)?|lead\s+generation)\b/gi
+const MARKETING_DUTIES = /\b(?:campaigns?|market\s+research|research|proposals?|content|positioning|branding|brand|social\s+media|copy(?:writing)?|launch(?:es)?|insights?|analy[sz]e|analysis|events?|partnerships?|customer\s+research|rotations?|training)\b/i
+// "No campaign or research work": a negated clause names what the job isn't.
+const NEGATED_CLAUSE = /\b(?:no|not|without)\b[^.;!?]*/gi
+
+export function salesDuties(title: string, description: string | null | undefined): 'reject' | 'unsure' | null {
+  if (!matchesAny(title, SALES_TITLE_WORDS)) return null
+  if (!description) return null
+  const text = plainText(description)
+  const affirmed = text.replace(NEGATED_CLAUSE, ' ')
+  const salesHits = (affirmed.match(SALES_DUTIES) ?? []).length
+  const marketingWork = MARKETING_DUTIES.test(affirmed)
+  if (salesHits >= 2 && !marketingWork) return 'reject'
+  if (salesHits === 0 && !marketingWork) return 'unsure'
+  return null
+}
+
 // Posters whose listings were paid programs, recruitment funnels or not
 // aimed at Melbourne students at all.
 const BLOCKED_TITLE_PHRASES = ['startup experience program', 'career transition', 'praktikant', 'mandarin speaking']

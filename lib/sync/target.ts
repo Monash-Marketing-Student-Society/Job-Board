@@ -19,7 +19,7 @@
 import { statedSeniority, welcomesStudents } from './description-signals'
 import { requiredExperience } from './experience'
 import { nonMarketingDegree, technicalSkills } from './role-fit'
-import { roleTypeRule, thinMarketing } from './role-type'
+import { roleTypeRule, salesDuties, thinMarketing } from './role-type'
 import { resolveCity } from './location'
 import { matchesAny } from './text-match'
 import { JOB_FUNCTIONS, type JobFunction } from '../tags'
@@ -348,6 +348,21 @@ function isGeneralBusinessProgram(title: string): boolean {
   return GENERAL_BUSINESS_PROGRAM_PATTERNS.some((pattern) => pattern.test(title))
 }
 
+// A broad intake a student can only use if it has a stream they can enter
+// (MMSS filter review, Jan 2027, case M47). When neither the title nor the
+// description names a marketing-adjacent stream, the job goes to review
+// rather than passing on the word "graduate" alone.
+const MARKETING_STREAM = /\b(?:marketing|commercial|brand|communications?|media|digital|content|creative|advertising|customer|consumer|insights?|public\s+relations|pr|journalism|design|sales)\b/i
+
+function programWithoutStream(job: TargetInput): boolean {
+  if (!isGeneralBusinessProgram(job.title)) return false
+  // No description to read: the title alone decides, as it always has (TDD).
+  if (!job.description) return false
+  if (job.tags.some((tag) => MARKETING_ADJACENT_FUNCTIONS.includes(tag))) return false
+  const text = `${job.title} ${job.description ?? ''}`.replace(/<[^>]*>/g, ' ')
+  return !MARKETING_STREAM.test(text)
+}
+
 function functionGate(job: TargetInput): GateVerdict {
   if (job.tags.some((tag) => MARKETING_ADJACENT_FUNCTIONS.includes(tag))) return 'yes'
   if (isGeneralBusinessProgram(job.title)) return 'yes'
@@ -393,6 +408,10 @@ export function assessTarget(job: TargetInput): TargetResult {
   const entryRoute = isEntryRoute(job.title, job.jobType)
   const roleType = roleTypeRule({ ...job, entryRoute })
   if (roleType) return { verdict: 'reject', ...roleType }
+  // A sales title whose duties are pure sales, even under a program or a
+  // "Sales and Marketing" title (Jan 2027, R8); unclear duties go to review.
+  const sales = salesDuties(job.title, job.description)
+  if (sales === 'reject') return { verdict: 'reject', rule: 'sales_role', evidence: 'Sales duties with no campaign, research or content work' }
 
   // A graduate or intern title is no protection here: an explicit "3+ years'
   // experience" is the employer saying who they will actually hire.
@@ -431,6 +450,8 @@ export function assessTarget(job: TargetInput): TargetResult {
   if (city === 'unknown') return { verdict: 'unsure' }
 
   if (level === 'maybe' || fn === 'maybe') return { verdict: 'unsure' }
+  if (sales === 'unsure') return { verdict: 'unsure', evidence: 'Sales role: duties not described' }
+  if (programWithoutStream(job)) return { verdict: 'unsure', evidence: 'Graduate program: no marketing stream named' }
 
   return { verdict: 'pass' }
 }
