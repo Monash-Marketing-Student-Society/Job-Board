@@ -8,9 +8,10 @@
 |---|---|
 | State | Offline implementation in progress. Nothing enabled in production by this work. |
 | Baseline | `main` f1e8393. Frozen export check passes (804 / 1,019; 66-29-5; 123 vs 118; 30; 16-16-42-9). |
-| Acceptance cases | 36 / 51 on f1e8393. With #159-#162 together: 47 / 51 (remaining: M30, M32, M47 + pending reviewer checks). |
-| Open PRs | #159 B1a, #160 B1b, #161 R5, #162 R2-R4 (each independent; merge any order, then redeploy worker + Recheck) |
-| Next action | B2 R8 sales duties (M30, M32), then M47, R1, B3, B4. |
+| Acceptance cases | 36 / 51 on f1e8393. **51 / 51** with #159-#162, #164, #165 merged together (checked in a scratch merge). |
+| Open PRs | Filter: #159 B1a, #160 B1b, #161 R5, #162 R2-R4, #164 R8+M47, #165 R1, #168 B4 (off by default). Ops: #163 O1, #166 O2, #167 O3. Merge any order; #160 and #164 touch adjacent lines (one-line conflict on the second), and several PRs append to target.test.ts. After merging: redeploy the worker, then Recheck. |
+| Combined replay | All formats 123/241 (51.0%) → 122/214 (57.0%). Priority group 66/100 (66.0%) → 65/91 (71.4%). 26 of 118 fit declines caught; 1 approval removed (duplicate Kieser ad, intended); 3 approvals pass → unsure (still reviewed). |
+| Next action | B3 reviewer workflow (reason list, evidence line, queue by age, 24 h / 48 h flags). |
 
 ### Owner decisions taken from the handoff (1 Jan 2027)
 
@@ -30,12 +31,12 @@
 | B1a | Experience wording: words, "X years in/working in [field]", bullet-scoped preference | PR open | #159 | M01 M04 M05 M07 M08 pass; replay +4 fit declines, 0 approvals lost* |
 | B1b | Industry-background preference removes (owner update) | PR open | #160 | M10-M13, M23-M28 pass; replay +3 fit declines, 0 approvals lost |
 | B2 | Manager title before entry-route shortcut (R5) | PR open | #161 | M29 pass; replay +2 fit declines, 0 approvals lost |
-| B2 | Pure sales duties under a program title; unclear duties to review (R8) | Planned | | M30, M32 |
+| B2 | Pure sales duties under a program title; unclear duties to review (R8) | PR open | #164 | M30, M32 pass; no historical ad matched (guard) |
 | B2 | Unrelated programs (R2), technical delivery (R3), office support (R4) | PR open | #162 | M49, M50 pass; replay +12 fit declines, 0 approvals lost |
-| B2 | Broad graduate intake without a stream to review | Planned | | M47 |
-| B2 | Regional work base (R1) | Planned | | M39, M40 |
+| B2 | Broad graduate intake without a stream to review | PR open | #164 | M47 pass; 3 approvals pass → unsure, nothing removed |
+| B2 | Regional work base (R1) | PR open | #165 | M39-M41 pass; replay +6 fit declines (ChatGPT's six), 0 approvals lost |
 | B3 | Reviewer workflow: reason list, evidence line, queue by age, 24 h / 48 h flags | Planned | | |
-| B4 | Per-city search trial config (disabled) | Planned | | Budget 360 / run |
+| B4 | Per-city search trial config (disabled) | PR open | #168 | Uniform limit 15 (Bright Data takes one limit per trigger): 24 x 15 = 360 / run |
 | C-F | Live comparison, release decisions, refinement, handover | Waiting: fresh batches + maintainer | | |
 
 \* B1a's one changed approval is a duplicate Kieser "Events Coordinator" ad (the other copy was rejected); it requires a qualification AND 1+ years, so the removal is intended.
@@ -46,9 +47,9 @@ Replay method: each checkout's `assessTarget` over the 804 queued and 978 still-
 
 | Item | Status | PR | Evidence |
 |---|---|---|---|
-| O1 Workday HTTP 429 | Diagnosed; Retry-After / backoff PR next | | 11 Workday sources failing since 16 Nov; Telstra dry run 28 Dec: HTTP 429 from Cloudflare on first request |
-| O2 Source-failure alert (email partnerships@ after 3 failed runs) | Planned | | |
-| O3 next.js critical security patch (no major upgrade; isomorphic-dompurify stays 2.26.0) | Planned | | |
+| O1 Workday HTTP 429 | PR open (honours Retry-After on 429/503: max 2 retries, 30 s default, never waits > 60 s) | #163 | 11 Workday sources failing since 16 Nov; Telstra dry run 28 Dec: HTTP 429 from Cloudflare on first request |
+| O2 Source-failure alert | PR open: the alert already existed but read the same every night; digest now ranks NEW problems first and labels ongoing streaks ("38 runs in a row since 17 Nov"). Open owner decision: send ongoing-only nights less often | #166 | 1 Jan run: digest sent with ~11 Workday 429s + ~10 zero-guard warnings, same since 16 Nov |
+| O3 next.js security patch | PR open: next 15.5.25 → 15.5.31 (pinned); isomorphic-dompurify stays 2.26.0 | #167 | Critical advisories 3 → 2 (cross-spawn, proxy-addr remain, via tooling) |
 
 ### Log
 
@@ -57,6 +58,7 @@ Replay method: each checkout's `assessTarget` over the 804 queued and 978 still-
 | 28 Dec 2026 / f1e8393 | O1 | #156 #157 merged, worker 20261228.1 | Telstra dry run: HTTP 429 from Cloudflare | Workday postings/week ~1,150 → ~120 since 16 Nov | Owner declined raising the Bright Data cap above 4,000 | Retry-After PR |
 | 1 Jan 2027 / f1e8393 | A | docs/mmss/ROADMAP.md, CLAUDE.md pointer | Baseline script passes; cases 36/51 | n/a | Adopt handoff; decisions above | B1a |
 | 1-2 Jan 2027 | B1a, B1b, B2 | experience.ts, background.ts, target.ts, role-type.ts (+ tests) | tsc, lint, full suite, build pass on each branch | +21 fit declines caught, 0 approvals lost (sum of PRs; overlaps possible) | Owner confirmed preference rule ("a preferred background means they want that experience"); newsroom experience excluded from it | R8 sales duties |
+| 2 Jan 2027 | B2, B4, O1-O3 | role-type.ts, target.ts, location.ts, linkedin(-config).ts (+ tests) | Full suite, tsc, lint, build pass per branch; scratch merge of all filter PRs: 1141 tests, 51/51 cases | Combined: +26 fit declines, 1 intended approval removal, 0 unexplained losses | Search trial built off by default (uniform limit 15 instead of mixed limits); ops PRs #163 #166 #167 from the status-review session | B3 |
 
 ---
 
