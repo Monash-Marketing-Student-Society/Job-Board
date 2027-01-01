@@ -20,7 +20,7 @@ import { statedSeniority, welcomesStudents } from './description-signals'
 import { requiredExperience } from './experience'
 import { nonMarketingDegree, technicalSkills } from './role-fit'
 import { roleTypeRule, thinMarketing } from './role-type'
-import { resolveCity } from './location'
+import { regionalWorkBase, resolveCity } from './location'
 import { matchesAny } from './text-match'
 import { JOB_FUNCTIONS, type JobFunction } from '../tags'
 import type { JobType } from '../types'
@@ -368,6 +368,10 @@ function functionGate(job: TargetInput): GateVerdict {
 export function assessTarget(job: TargetInput): TargetResult {
   const city = resolveCity(job.location)
   if (city === 'other') return { verdict: 'reject', rule: 'location', evidence: job.location ?? undefined }
+  // The location field says Melbourne or Sydney but the ad says the work is
+  // based in a regional town (Jan 2027, R1).
+  const workBase = regionalWorkBase(job.description)
+  if (workBase) return { verdict: 'reject', rule: 'location', evidence: workBase }
 
   if (excluded(job.title)) return { verdict: 'reject', rule: 'excluded_field', evidence: job.title }
 

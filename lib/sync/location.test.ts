@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { resolveCity } from './location'
+import { regionalWorkBase, resolveCity } from './location'
 
 describe('resolveCity', () => {
   it('resolves Melbourne by name', () => {
@@ -183,5 +183,34 @@ describe('resolveCity: metropolitan Melbourne only', () => {
     expect(resolveCity('Artarmon, New South Wales')).toBe('sydney')
     expect(resolveCity('Kogarah, New South Wales')).toBe('unknown')
     expect(resolveCity('Central Coast, New South Wales')).toBe('other')
+  })
+})
+
+// MMSS filter review, Jan 2027 (docs/mmss/ROADMAP.md B2, R1 / cases M39-M41).
+describe('regionalWorkBase', () => {
+  it.each([
+    ['We want reporters to be based in Ballarat, who thrive on ideas.', 'based in Ballarat'],
+    ['to be based in Morwell, Traralgon or Moe', 'based in Morwell'],
+    ['Embedded directly in our Shepparton newsroom, you will work closely with editors.', 'Shepparton'],
+    ['Reporter in Wollongong, NSW working as a Hyperlocal Reporter.', 'Wollongong'],
+    ['Reporter in a regional NSW community of your choosing.', 'regional NSW'],
+  ])('%s', (text, fragment) => {
+    expect(regionalWorkBase(text)).toContain(fragment)
+  })
+
+  it.each([
+    'Based in Melbourne. Report on Ballarat sport and edit stories for broadcast.', // M39
+    'You can be based in Adelaide, Bendigo or Melbourne.',
+    'Based in Kingswood, working across western Sydney.', // unlisted suburb, never guessed
+    'Travel to Ballarat and Bendigo for client events.',
+    'Based in our Southbank office.',
+  ])('keeps: %s', (text) => {
+    expect(regionalWorkBase(text)).toBeNull()
+  })
+})
+
+describe('resolveCity — regional towns', () => {
+  it.each(['Wagga, New, AU', 'Wagga Wagga, NSW, Australia', 'Shepparton, VIC', 'Albury, NSW'])('%s is other', (text) => {
+    expect(resolveCity(text)).toBe('other')
   })
 })

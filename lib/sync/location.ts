@@ -68,6 +68,10 @@ const OTHER_AU_PLACE_SIGNALS = [
   'brisbane', 'gold coast', 'sunshine coast', 'cairns', 'townsville',
   'perth', 'adelaide', 'canberra', 'hobart', 'darwin',
   'newcastle', 'wollongong', 'geelong', 'ballarat', 'bendigo', 'central coast', 'wyong', 'gosford',
+  // Regional towns seen in the queue (MMSS filter review, Jan 2027).
+  'wagga wagga', 'wagga', 'albury', 'wodonga', 'shepparton', 'morwell', 'traralgon', 'gippsland', 'latrobe valley',
+  'warrnambool', 'mildura', 'dubbo', 'bathurst', 'tamworth', 'port macquarie', 'coffs harbour', 'lismore',
+  'byron bay', 'regional nsw', 'regional victoria', 'regional vic',
   'queensland', 'qld', 'western australia', 'wa', 'south australia', 'sa',
   'tasmania', 'tas', 'northern territory', 'nt',
 ]
@@ -158,4 +162,39 @@ export function resolveCity(locationText: string | null | undefined): CityResolu
   // the career sites of global employers list every country's roles.
   if (australian || matchesAny(text, PLACELESS)) return 'unknown'
   return 'other'
+}
+
+// Known regional places only -- never an unlisted name, which could be a
+// Sydney suburb this file doesn't know ("Kingswood", Penrith).
+const REGIONAL_PLACES = [...OTHER_AU_PLACE_SIGNALS.filter((p) => !['queensland', 'qld', 'western australia', 'wa', 'south australia', 'sa', 'tasmania', 'tas', 'northern territory', 'nt'].includes(p)), ...OUTSIDE_METRO]
+
+const BASED_IN = /\b(?:based|located|embedded(?:\s+directly)?|work(?:ing)?)\s+(?:in|at|out\s+of|from)\s+(?:our\s+)?([^.;!?]{2,80})/gi
+const JOURNALIST_IN = /\b(?:reporter|journalist|producer|photographer)\s+in\s+(?:a\s+)?([^.;!?]{2,60})/gi
+
+/**
+ * Where the ad says the work is actually done, when that contradicts a metro
+ * location field (MMSS filter review, Jan 2027, R1): "to be based in
+ * Ballarat", "embedded directly in our Shepparton newsroom", "reporter in a
+ * regional NSW community". Returns the phrase when every place it names is a
+ * known regional one; a phrase that also names Melbourne or Sydney ("based
+ * in Adelaide, Bendigo or Melbourne") or a place this file doesn't know
+ * returns null. Covering a regional story, travel and clients elsewhere
+ * aren't "based in", so they never count.
+ */
+export function regionalWorkBase(descriptionHtml: string | null | undefined): string | null {
+  if (!descriptionHtml) return null
+  const text = descriptionHtml.replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ')
+  for (const pattern of [BASED_IN, JOURNALIST_IN]) {
+    for (const m of text.matchAll(pattern)) {
+      const phrase = m[1].toLowerCase()
+      const parts = phrase.split(/,|\bor\b|\band\b|\//).map((p) => p.trim()).filter(Boolean)
+      if (parts.length === 0) continue
+      const places = parts.map((part) => (matchesAny(part, REGIONAL_PLACES) ? 'regional' : resolveCity(part)))
+      // Only the leading run of place words counts: "Ballarat newsroom, covering sport" -> [regional, ...].
+      if (places[0] !== 'regional') continue
+      if (places.some((p) => p === 'melbourne' || p === 'sydney')) continue
+      return m[0].trim().slice(0, 100)
+    }
+  }
+  return null
 }
