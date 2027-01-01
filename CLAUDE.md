@@ -98,3 +98,7 @@ Tailwind CSS. Brand colors defined as CSS variables in `app/globals.css` (`--mms
 ## Known Issues
 
 See `docs/ARCHITECTURE.md` for capability status. Notable: `app/page.tsx` and `app/jobs/page.tsx` are intentionally identical (deferred refactor). External job sync (cron) was removed and is non-functional.
+
+## MMSS filter rollout
+
+For MMSS job board sourcing, screening or review work, read `docs/mmss/ROADMAP.md` first. Verify the current checkpoint against the code and test results. Update its status, evidence and next action after each change and before stopping.
