@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import dns from 'dns/promises'
-import { workdayAdapter, resolveFacetIds, locationFacetConfig, titleFilter, type WorkdayFacet } from './workday'
+import { workdayAdapter, resolveFacetIds, locationFacetConfig, titleFilter, parseRetryAfter, type WorkdayFacet } from './workday'
+import type { AdapterContext } from './types'
 import marsListWithFacets from './__fixtures__/workday-list-facets.json'
 import workdayList from './__fixtures__/workday-list.json'
 import workdayDetail from './__fixtures__/workday-detail.json'
@@ -371,5 +372,99 @@ describe('titleFilter', () => {
   it('throws on a non-string or invalid pattern rather than reading everything', () => {
     expect(() => titleFilter(src({ title_filter: 42 }))).toThrow(/malformed/)
     expect(() => titleFilter(src({ title_filter: '(unclosed' }))).toThrow(/invalid/)
+  })
+})
+
+describe('parseRetryAfter', () => {
+  it('reads delta-seconds', () => {
+    expect(parseRetryAfter('20')).toBe(20_000)
+  })
+  it('reads an HTTP date relative to now', () => {
+    const now = Date.parse('2027-01-01T00:00:00Z')
+    expect(parseRetryAfter('Fri, 01 Jan 2027 00:00:45 GMT', now)).toBe(45_000)
+  })
+  it('returns null when absent or unreadable', () => {
+    expect(parseRetryAfter(null)).toBeNull()
+    expect(parseRetryAfter('soon')).toBeNull()
+  })
+})
+
+describe('workdayAdapter — throttling (429 / 503)', () => {
+  const throttled = (headers: Record<string, string> = {}, status = 429) =>
+    new Response('<html>Too many requests</html>', { status, headers: { server: 'cloudflare', ...headers } })
+  const ctxWith = (sleep: (ms: number) => Promise<void>) => ({ sleep, dryRun: true }) as unknown as AdapterContext
+
+  beforeEach(() => {
+    vi.mocked(dns.lookup).mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never)
+    vi.stubGlobal('fetch', vi.fn())
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('waits out Retry-After and retries, then succeeds', async () => {
+    const sleep = vi.fn(async () => {})
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(throttled({ 'retry-after': '5' }))
+      .mockResolvedValueOnce(jsonResponse(workdayList))
+      .mockImplementation(async () => jsonResponse(workdayDetail))
+
+    const postings = await workdayAdapter.fetch(SOURCE, ctxWith(sleep))
+
+    expect(sleep).toHaveBeenCalledWith(5_000)
+    expect(postings).toHaveLength(workdayList.jobPostings.length)
+  })
+
+  it('waits the default once when a 429 has no Retry-After', async () => {
+    const sleep = vi.fn(async () => {})
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(throttled())
+      .mockResolvedValueOnce(jsonResponse(workdayList))
+      .mockImplementation(async () => jsonResponse(workdayDetail))
+
+    await workdayAdapter.fetch(SOURCE, ctxWith(sleep))
+
+    expect(sleep).toHaveBeenCalledWith(30_000)
+  })
+
+  it('gives up after two waits and says so', async () => {
+    const sleep = vi.fn(async () => {})
+    vi.mocked(fetch).mockImplementation(async () => throttled({ 'retry-after': '1' }))
+
+    await expect(workdayAdapter.fetch(SOURCE, ctxWith(sleep))).rejects.toThrow(
+      /HTTP 429 from cloudflare \(Retry-After 1\).*still refused after 2 waits/
+    )
+    expect(sleep).toHaveBeenCalledTimes(2)
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
+  it('does not wait when the server asks for longer than a minute', async () => {
+    const sleep = vi.fn(async () => {})
+    vi.mocked(fetch).mockImplementation(async () => throttled({ 'retry-after': '3600' }))
+
+    await expect(workdayAdapter.fetch(SOURCE, ctxWith(sleep))).rejects.toThrow(/not retried, the asked wait exceeds 60s/)
+    expect(sleep).not.toHaveBeenCalled()
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('retries a 503 only when it carries Retry-After', async () => {
+    const sleep = vi.fn(async () => {})
+    vi.mocked(fetch).mockResolvedValue(throttled({}, 503))
+
+    await expect(workdayAdapter.fetch(SOURCE, ctxWith(sleep))).rejects.toThrow(/HTTP 503/)
+    expect(sleep).not.toHaveBeenCalled()
+  })
+
+  it('never retries without a context (no way to wait politely)', async () => {
+    vi.mocked(fetch).mockImplementation(async () => throttled({ 'retry-after': '1' }))
+    await expect(workdayAdapter.fetch(SOURCE)).rejects.toThrow(/HTTP 429/)
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not retry an ordinary 403', async () => {
+    const sleep = vi.fn(async () => {})
+    vi.mocked(fetch).mockResolvedValue(new Response('no', { status: 403 }))
+    await expect(workdayAdapter.fetch(SOURCE, ctxWith(sleep))).rejects.toThrow(/HTTP 403/)
+    expect(sleep).not.toHaveBeenCalled()
   })
 })

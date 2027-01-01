@@ -35,7 +35,7 @@
  */
 
 import { fetchPublicUrl } from '../../ssrf'
-import type { Adapter, RawPosting, SourceRow } from './types'
+import type { Adapter, AdapterContext, RawPosting, SourceRow } from './types'
 
 const REQUEST_HEADERS = {
   'Content-Type': 'application/json',
@@ -43,6 +43,20 @@ const REQUEST_HEADERS = {
 }
 const REQUEST_TIMEOUT_MS = 15_000
 const PAGE_SIZE = 20
+
+/**
+ * Throttled (429) or unavailable (503) responses are retried only as the
+ * server asks: wait out its Retry-After, at most this long, then try again.
+ * No Retry-After on a 429 means one wait of DEFAULT_RETRY_WAIT_MS. The wait
+ * goes through ctx.sleep (Trigger.dev's wait.for checkpoints, so it bills no
+ * compute); without a ctx the adapter doesn't retry at all. Seen from
+ * 16 Nov 2026: Cloudflare in front of Workday answered 429 to Trigger.dev's
+ * shared addresses on the very first request -- this honours that, it does
+ * not try to get around it.
+ */
+const MAX_RETRY_WAIT_MS = 60_000
+const DEFAULT_RETRY_WAIT_MS = 30_000
+const MAX_RETRIES = 2
 
 interface WorkdayListPosting {
   title: string
@@ -143,8 +157,18 @@ interface WorkdayDetailResponse {
   }
 }
 
-/** What a failed request looked like, for the source's sync_runs.error. */
-type Fetched<T> = { ok: true; data: T } | { ok: false; reason: string }
+/** What a failed request looked like, for the source's sync_runs.error.
+ *  `retryAfterMs` is set on a 429/503: how long the server asked us to wait. */
+type Fetched<T> = { ok: true; data: T } | { ok: false; reason: string; retryAfterMs?: number }
+
+/** Retry-After as milliseconds: delta-seconds or an HTTP date. Null when absent or unreadable. */
+export function parseRetryAfter(value: string | null, now = Date.now()): number | null {
+  if (!value) return null
+  const trimmed = value.trim()
+  if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000
+  const at = Date.parse(trimmed)
+  return Number.isNaN(at) ? null : Math.max(0, at - now)
+}
 
 /** First bytes of an error body, on one line: enough to tell a WAF page from
  *  a Workday error object. */
@@ -186,7 +210,16 @@ async function fetchJson<T>(
   if (!res) return { ok: false, reason }
   if (!res.ok) {
     const server = res.headers.get('server')
-    return { ok: false, reason: `HTTP ${res.status}${server ? ` from ${server}` : ''}${await bodySnippet(res)}` }
+    const retryHeader = res.headers.get('retry-after')
+    const throttled = res.status === 429 || res.status === 503
+    const asked = parseRetryAfter(retryHeader)
+    const retryAfterMs = throttled ? (asked ?? (res.status === 429 ? DEFAULT_RETRY_WAIT_MS : undefined)) : undefined
+    const retryNote = throttled && retryHeader ? ` (Retry-After ${retryHeader.trim().slice(0, 40)})` : ''
+    return {
+      ok: false,
+      reason: `HTTP ${res.status}${server ? ` from ${server}` : ''}${retryNote}${await bodySnippet(res)}`,
+      ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+    }
   }
   try {
     return { ok: true, data: (await res.json()) as T }
@@ -195,21 +228,51 @@ async function fetchJson<T>(
   }
 }
 
+/**
+ * Repeat a request while the server says "try again after N": at most
+ * MAX_RETRIES times, never waiting longer than MAX_RETRY_WAIT_MS. A longer
+ * Retry-After fails now with the wait named, rather than holding the run.
+ */
+async function withRetry<T>(request: () => Promise<Fetched<T>>, ctx: AdapterContext | undefined): Promise<Fetched<T>> {
+  let result = await request()
+  for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+    if (result.ok || result.retryAfterMs === undefined || !ctx) return result
+    if (result.retryAfterMs > MAX_RETRY_WAIT_MS) {
+      return { ok: false, reason: `${result.reason}; not retried, the asked wait exceeds ${MAX_RETRY_WAIT_MS / 1000}s` }
+    }
+    await ctx.sleep(result.retryAfterMs)
+    result = await request()
+  }
+  if (!result.ok && result.retryAfterMs !== undefined && ctx) {
+    return { ok: false, reason: `${result.reason}; still refused after ${MAX_RETRIES} waits` }
+  }
+  return result
+}
+
 async function fetchList(
   endpoint: string,
   offset: number,
-  appliedFacets: Record<string, string[]>
+  appliedFacets: Record<string, string[]>,
+  ctx: AdapterContext | undefined
 ): Promise<Fetched<WorkdayListResponse>> {
-  const page = await fetchJson<WorkdayListResponse>(`${endpoint}/jobs`, {
-    method: 'POST',
-    body: { appliedFacets, limit: PAGE_SIZE, offset, searchText: '' },
-  })
+  const page = await withRetry(
+    () =>
+      fetchJson<WorkdayListResponse>(`${endpoint}/jobs`, {
+        method: 'POST',
+        body: { appliedFacets, limit: PAGE_SIZE, offset, searchText: '' },
+      }),
+    ctx
+  )
   if (page.ok && !Array.isArray(page.data.jobPostings)) return { ok: false, reason: 'response had no jobPostings list' }
   return page
 }
 
-async function fetchDetail(endpoint: string, externalPath: string): Promise<WorkdayDetailResponse | null> {
-  const res = await fetchJson<WorkdayDetailResponse>(`${endpoint}${externalPath}`, { method: 'GET' })
+async function fetchDetail(
+  endpoint: string,
+  externalPath: string,
+  ctx: AdapterContext | undefined
+): Promise<WorkdayDetailResponse | null> {
+  const res = await withRetry(() => fetchJson<WorkdayDetailResponse>(`${endpoint}${externalPath}`, { method: 'GET' }), ctx)
   const detail = res.ok ? res.data : null
   // Shape-checked, not just parse-checked: a posting with no jobPostingInfo
   // (or no apply URL) is skipped, never allowed to throw out of the adapter
@@ -220,7 +283,7 @@ async function fetchDetail(endpoint: string, externalPath: string): Promise<Work
 export const workdayAdapter: Adapter = {
   kind: 'ats',
 
-  async fetch(source: SourceRow): Promise<RawPosting[]> {
+  async fetch(source: SourceRow, ctx?: AdapterContext): Promise<RawPosting[]> {
     const postings: RawPosting[] = []
     let offset = 0
     let appliedFacets: Record<string, string[]> = {}
@@ -233,7 +296,7 @@ export const workdayAdapter: Adapter = {
     const facetConfig = locationFacetConfig(source)
     if (facetConfig) {
       // One unfiltered page, read only for its facets block.
-      const probed = await fetchList(source.endpoint, 0, {})
+      const probed = await fetchList(source.endpoint, 0, {}, ctx)
       if (!probed.ok) throw new Error(`Workday list request failed for ${source.slug} while reading facets: ${probed.reason}`)
       const probe = probed.data
       const ids = resolveFacetIds(probe.facets ?? [], facetConfig)
@@ -248,7 +311,7 @@ export const workdayAdapter: Adapter = {
     }
 
     for (;;) {
-      const fetched = await fetchList(source.endpoint, offset, appliedFacets)
+      const fetched = await fetchList(source.endpoint, offset, appliedFacets, ctx)
       if (!fetched.ok) throw new Error(`Workday list request failed for ${source.slug} at offset ${offset}: ${fetched.reason}`)
       const page = fetched.data
 
@@ -256,7 +319,7 @@ export const workdayAdapter: Adapter = {
 
       for (const listed of page.jobPostings) {
         if (filter && !filter.test(listed.title)) continue
-        const detail = await fetchDetail(source.endpoint, listed.externalPath)
+        const detail = await fetchDetail(source.endpoint, listed.externalPath, ctx)
         if (!detail) {
           // One posting's detail call failing doesn't fail the whole source --
           // it's just missing from this run, the same as if the list hadn't
