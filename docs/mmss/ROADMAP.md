@@ -44,14 +44,16 @@
 
 Run in the Supabase SQL editor after each scheduled search. Automatic closures are always kept apart from fit declines.
 
+**Baseline (jobs queued 1-27 Dec 2026, checked 2 Jan 2027):** reviewed within 24 h **1.7%**; closed before review **22.7%**. Day-5 target: 90% within 24 h; day-10 target: under 10% closed before review.
+
 ```sql
 -- 1. Outcomes of referrals since a date (priority group flagged), one row per outcome
 select case when status = 'pending' then 'pending'
             when status = 'approved' then 'approved'
             when reviewed_by is null then 'closed_auto'
             else 'declined:' || coalesce(reject_reason, 'none') end as outcome,
-       (normalised->>'job_type' in ('internship','graduate','part-time')
-        or normalised->>'title' ~* '\m(intern|internship|grad|graduate|vacationer|part[ -]time)\M') as priority,
+       coalesce(normalised->>'job_type' in ('internship','graduate','part-time'), false)
+        or normalised->>'title' ~* '\m(intern|internship|grad|graduate|vacationer|part[ -]time)\M' as priority,
        count(*)
 from staged_jobs where created_at >= '2027-01-04'
 group by 1, 2 order by 2 desc, 3 desc;
