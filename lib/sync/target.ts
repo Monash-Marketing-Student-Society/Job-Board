@@ -18,6 +18,7 @@
 
 import { statedSeniority, welcomesStudents } from './description-signals'
 import { requiredExperience } from './experience'
+import { preferredBackground } from './background'
 import { nonMarketingDegree, technicalSkills } from './role-fit'
 import { roleTypeRule, thinMarketing } from './role-type'
 import { resolveCity } from './location'
@@ -56,6 +57,7 @@ export type TargetRule =
   | 'too_senior_title'
   | 'not_marketing'
   | 'experience_required'
+  | 'background_preferred'
   | 'too_senior_description'
   | 'employer_rule'
   | 'industry'
@@ -79,6 +81,7 @@ export const TARGET_RULE_LABELS: Record<TargetRule, string> = {
   too_senior_title: 'Too senior (title)',
   not_marketing: 'Not marketing',
   experience_required: 'Needs 1+ year',
+  background_preferred: 'Wants prior industry work',
   too_senior_description: 'Too senior (description)',
   employer_rule: 'Employer rule',
   industry: 'Industry',
@@ -399,6 +402,13 @@ export function assessTarget(job: TargetInput): TargetResult {
   const experience = requiredExperience(job.description)
   if (experience) return { verdict: 'reject', rule: 'experience_required', evidence: experience.evidence }
 
+  // A preferred sector or setting background ("Agency background
+  // preferred") means they want people who've worked there (owner, 1 Jan
+  // 2027). A discipline background ("Marketing background") may be a
+  // degree, so that one goes to review instead. background.ts.
+  const background = preferredBackground(job.description)
+  if (background?.verdict === 'reject') return { verdict: 'reject', rule: 'background_preferred', evidence: background.evidence }
+
   // Any title, "Coordinator" included: the description is what says who
   // the employer will hire. A description that also welcomes graduates is
   // left to review rather than removed.
@@ -431,6 +441,7 @@ export function assessTarget(job: TargetInput): TargetResult {
   if (city === 'unknown') return { verdict: 'unsure' }
 
   if (level === 'maybe' || fn === 'maybe') return { verdict: 'unsure' }
+  if (background) return { verdict: 'unsure', evidence: background.evidence }
 
   return { verdict: 'pass' }
 }
