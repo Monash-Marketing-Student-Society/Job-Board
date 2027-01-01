@@ -53,6 +53,24 @@ const BEFORE_NUMBER = new RegExp(
   'gi'
 )
 
+// The same requirement written without the word "experience" (Jan 2027,
+// from the MMSS filter review): "at least three years in graphic design",
+// "Ideally 1+ years in brand marketing", "minimum 18 months as a designer".
+// A requirement word has to come first, and the field can't open with
+// "the"/"this"/"our"/"a", so "a minimum of 12 months in the role" (a
+// commitment) and "2 years in our program" don't read as experience.
+const LEAD = `(?:at\\s+least|a\\s+minimum\\s+of|minimum(?:\\s+of)?|min\\.?|over|more\\s+than|ideally|must\\s+have|you(?:'ll|’ll|\\s+will)?\\s+(?:have|bring)|requires?|need)`
+const FIELD = `(?:(?:in|within)\\s+(?!(?:the|this|our|a|an|your|their|us)\\b)|as\\s+(?!(?:the|this|our|your|their|us)\\b)(?:an?\\s+)?)[\\w&/-]+`
+const LED_FIELD_YEARS = new RegExp(`\\b${LEAD}\\s+()${RANGE}\\s*${UNIT}\\b['’]?\\s+(?:of\\s+)?(?:working\\s+)?${FIELD}`, 'gi')
+// "Two years working in PR", with no requirement word: "working" makes it
+// the candidate's history rather than a program's length.
+const WORKING_YEARS = new RegExp(`(up\\s+to\\s+|under\\s+|less\\s+than\\s+)?\\b${RANGE}\\s*${UNIT}\\b['’]?\\s+(?:of\\s+)?working\\s+(?:in|as|within)\\s+[\\w&/-]+`, 'gi')
+// "Two years in content marketing required", "3 years in advertising is essential".
+const REQUIRED_FIELD_YEARS = new RegExp(
+  `(up\\s+to\\s+|under\\s+|less\\s+than\\s+)?\\b${RANGE}\\s*${UNIT}\\b['’]?\\s+${FIELD}\\s+${FILLER}(?:is\\s+|are\\s+)?(?:required|essential|mandatory|a\\s+must)\\b`,
+  'gi'
+)
+
 /** Plain text from a sanitised HTML description, with entities decoded. */
 export function descriptionText(html: string | null | undefined): string {
   if (!html) return ''
@@ -161,7 +179,10 @@ function requirementText(html: string): string {
     if (label && isPreferenceHeading(label[1])) continue
     kept.push(text)
   }
-  return kept.join(' ')
+  // A hard stop between blocks (Jan 2027): a "preferred" in the next bullet,
+  // or a degree named in a different bullet, no longer cancels a
+  // requirement stated in this one. Every look-around below stops at ";".
+  return kept.join(' ; ')
 }
 
 function toNumber(token: string): number {
@@ -210,6 +231,14 @@ export function requiredExperience(description: string | null | undefined): Expe
     const [phrase, low, , unit] = match
     const found = requirement(phrase, match.index, low, unit)
     if (found) return found
+  }
+  for (const pattern of [LED_FIELD_YEARS, WORKING_YEARS, REQUIRED_FIELD_YEARS]) {
+    for (const match of text.matchAll(pattern)) {
+      const [phrase, ceiling, low, , unit] = match
+      if (ceiling) continue
+      const found = requirement(phrase, match.index, low, unit)
+      if (found) return found
+    }
   }
   return null
 }
