@@ -8,8 +8,9 @@
 |---|---|
 | State | Offline implementation in progress. Nothing enabled in production by this work. |
 | Baseline | `main` f1e8393. Frozen export check passes (804 / 1,019; 66-29-5; 123 vs 118; 30; 16-16-42-9). |
-| Acceptance cases | 36 / 51 pass on f1e8393 (see Stage tracker). |
-| Next action | B1a experience wording (M01, M04, M05, M07, M08). |
+| Acceptance cases | 36 / 51 on f1e8393. With #159-#162 together: 47 / 51 (remaining: M30, M32, M47 + pending reviewer checks). |
+| Open PRs | #159 B1a, #160 B1b, #161 R5, #162 R2-R4 (each independent; merge any order, then redeploy worker + Recheck) |
+| Next action | B2 R8 sales duties (M30, M32), then M47, R1, B3, B4. |
 
 ### Owner decisions taken from the handoff (1 Jan 2027)
 
@@ -26,22 +27,36 @@
 |---|---|---|---|---|
 | A | Baseline check, inventory, case runner | Done | this PR | 36/51 cases pass; baseline totals match |
 | A | Reviewer calibration (20 listings, 18/20 agreement) | Waiting: reviewers | n/a | Committee task |
-| B1a | Experience wording: words, "X years in/working in [field]", bullet-scoped preference | Next | | M01 M04 M05 M07 M08 |
-| B1b | Industry-background preference removes (owner update) | Planned | | M10-M13, M28 unsure |
-| B2 | Manager title before entry-route shortcut (R5) | Planned | | M29 |
+| B1a | Experience wording: words, "X years in/working in [field]", bullet-scoped preference | PR open | #159 | M01 M04 M05 M07 M08 pass; replay +4 fit declines, 0 approvals lost* |
+| B1b | Industry-background preference removes (owner update) | PR open | #160 | M10-M13, M23-M28 pass; replay +3 fit declines, 0 approvals lost |
+| B2 | Manager title before entry-route shortcut (R5) | PR open | #161 | M29 pass; replay +2 fit declines, 0 approvals lost |
 | B2 | Pure sales duties under a program title; unclear duties to review (R8) | Planned | | M30, M32 |
-| B2 | Unrelated programs (R2), technical delivery (R3), office support (R4) | Planned | | M49, M50 |
+| B2 | Unrelated programs (R2), technical delivery (R3), office support (R4) | PR open | #162 | M49, M50 pass; replay +12 fit declines, 0 approvals lost |
 | B2 | Broad graduate intake without a stream to review | Planned | | M47 |
 | B2 | Regional work base (R1) | Planned | | M39, M40 |
 | B3 | Reviewer workflow: reason list, evidence line, queue by age, 24 h / 48 h flags | Planned | | |
 | B4 | Per-city search trial config (disabled) | Planned | | Budget 360 / run |
 | C-F | Live comparison, release decisions, refinement, handover | Waiting: fresh batches + maintainer | | |
 
+\* B1a's one changed approval is a duplicate Kieser "Events Coordinator" ad (the other copy was rejected); it requires a qualification AND 1+ years, so the removal is intended.
+
+Replay method: each checkout's `assessTarget` over the 804 queued and 978 still-stored filtered-out jobs, judged as of each job's queue date; job-level diffs kept outside Git. Figures are per PR vs `main` f1e8393.
+
+### Operations (non-filter), owned by the status-review session
+
+| Item | Status | PR | Evidence |
+|---|---|---|---|
+| O1 Workday HTTP 429 | Diagnosed; Retry-After / backoff PR next | | 11 Workday sources failing since 16 Nov; Telstra dry run 28 Dec: HTTP 429 from Cloudflare on first request |
+| O2 Source-failure alert (email partnerships@ after 3 failed runs) | Planned | | |
+| O3 next.js critical security patch (no major upgrade; isomorphic-dompurify stays 2.26.0) | Planned | | |
+
 ### Log
 
 | Date / revision | Stage | Files | Tests | New declines / lost approvals / restored | Decision | Next |
 |---|---|---|---|---|---|---|
+| 28 Dec 2026 / f1e8393 | O1 | #156 #157 merged, worker 20261228.1 | Telstra dry run: HTTP 429 from Cloudflare | Workday postings/week ~1,150 → ~120 since 16 Nov | Owner declined raising the Bright Data cap above 4,000 | Retry-After PR |
 | 1 Jan 2027 / f1e8393 | A | docs/mmss/ROADMAP.md, CLAUDE.md pointer | Baseline script passes; cases 36/51 | n/a | Adopt handoff; decisions above | B1a |
+| 1-2 Jan 2027 | B1a, B1b, B2 | experience.ts, background.ts, target.ts, role-type.ts (+ tests) | tsc, lint, full suite, build pass on each branch | +21 fit declines caught, 0 approvals lost (sum of PRs; overlaps possible) | Owner confirmed preference rule ("a preferred background means they want that experience"); newsroom experience excluded from it | R8 sales duties |
 
 ---
 
