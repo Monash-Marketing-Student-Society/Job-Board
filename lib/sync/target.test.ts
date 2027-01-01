@@ -348,3 +348,37 @@ describe('assessTarget — degree and technical skills', () => {
     expect(assessTarget(job({ description: '<li>Degree in business, marketing or engineering</li>' })).verdict).toBe('pass')
   })
 })
+
+// MMSS filter review, Jan 2027 (docs/mmss/ROADMAP.md B2, R2-R4 / cases M49, M50).
+describe('assessTarget — unrelated fields, office support and technical delivery', () => {
+  it.each([
+    ['Graduate | Tax & Legal | Global Mobility Tax', 'excluded_field'],
+    ['Graduate Trading Operations Analyst: 2028', 'excluded_field'],
+    ['Warakirri Cropping Graduate Program 2027', 'excluded_field'],
+    ['Food and Beverage Expert - Intern', 'excluded_field'],
+    ['Team Assistant', 'admin_role'],
+    ['Coordinator | Account Support Centre', 'admin_role'],
+    ['Inventory Coordinator', 'admin_role'],
+    ['Technical Business Analyst', 'tech_title'],
+    ['Braze Solution Architect', 'tech_title'],
+  ])('%s → %s', (title, rule) => {
+    expect(assessTarget(job({ title, jobType: 'graduate', tags: ['Brand'] })).rule).toBe(rule)
+  })
+
+  it.each(['Food & Beverage Marketing Intern', 'Marketing & Team Assistant', 'Tax Communications Graduate'])(
+    'a title that names marketing stays: %s',
+    (title) => {
+      expect(assessTarget(job({ title, jobType: 'graduate' })).verdict).not.toBe('reject')
+    }
+  )
+
+  it('a Program Coordinator doing executive support for a program office is admin', () => {
+    const description = '<p>Support the PMO and act as EA for the program director.</p>'
+    expect(assessTarget(job({ title: 'Program Coordinator', jobType: null, description })).rule).toBe('admin_role')
+  })
+
+  it('a Program Coordinator running a marketing program is not', () => {
+    const description = '<p>Coordinate our brand ambassador program, campaigns, content and social media.</p>'
+    expect(assessTarget(job({ title: 'Program Coordinator', jobType: null, description })).rule).not.toBe('admin_role')
+  })
+})

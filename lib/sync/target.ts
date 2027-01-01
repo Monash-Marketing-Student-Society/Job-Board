@@ -129,8 +129,21 @@ const EXCLUSION_KEYWORDS = [
   'electrician', 'plumber', 'carpenter', 'mechanic', 'welder', 'fitter', 'boilermaker',
 ]
 
+// Further unrelated fields (MMSS filter review, Jan 2027, R2): tax,
+// trading desks, actuarial, agriculture, food-and-beverage service and
+// clinical practice. Unlike the list above these only exclude a title with
+// no marketing word in it, so "Food & Beverage Marketing Intern" or a
+// "Tax Communications Graduate" still reach review.
+const UNRELATED_FIELD_KEYWORDS = [
+  'tax', 'taxation', 'global mobility', 'trading operations', 'trader', 'actuarial', 'actuary',
+  'agronomy', 'agronomist', 'cropping', 'agriculture', 'agricultural', 'food and beverage', 'food & beverage',
+  'practitioner', 'clinical', 'nursing', 'pharmacist', 'pharmacy',
+]
+const TITLE_FIT = /\b(?:marketing|brand|communications?|comms|advertising|media|content|social|creative|pr|public\s+relations|market\s+research|consumer\s+insights?|journalis[tm]|reporter|editor|producer|broadcast|design(?:er)?)\b/i
+
 function excluded(title: string): boolean {
-  return matchesAny(title, EXCLUSION_KEYWORDS)
+  if (matchesAny(title, EXCLUSION_KEYWORDS)) return true
+  return !TITLE_FIT.test(title) && matchesAny(title, UNRELATED_FIELD_KEYWORDS)
 }
 
 // Seniority markers checked first, so "Senior Marketing Coordinator" rejects
