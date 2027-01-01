@@ -150,3 +150,52 @@ describe('requiredExperience — preference sections', () => {
     })
   }
 })
+
+// MMSS filter review, Jan 2027 (docs/mmss/ROADMAP.md, cases M01-M09, M14-M27).
+describe('requiredExperience — years without the word "experience"', () => {
+  const removed: Array<[string, number]> = [
+    ['At least three years in graphic design.', 3], // M01
+    ['Ideally 1+ years in brand marketing.', 1], // M04
+    ['At least two years working in PR.', 2], // M05
+    ['<ul><li>Two years in content marketing required.</li><li>Canva preferred.</li></ul>', 2], // M07
+    ['Marketing degree AND two years in advertising required.', 2], // M08
+    ['Minimum 18 months as a designer in an agency.', 1.5],
+    ['You will have 3+ years working within social media.', 3],
+    ['3 years in advertising is essential', 3],
+  ]
+  it.each(removed)('%s', (text, years) => {
+    expect(requiredExperience(text)?.years).toBe(years)
+  })
+
+  const kept = [
+    'No prior experience required.', // M14
+    'A three-year marketing degree is preferred.', // M15
+    'A degree in communications OR two years in industry.', // M16
+    'One year of experience including internships.', // M18
+    'Our agency has spent 20 years in retail.', // M26
+    'A minimum of 12 months in the role is expected.', // a commitment, not experience
+    'You will spend 2 years in our graduate program.',
+    'At least 2 years in the country on a working visa.',
+    'Up to 2 years working in a startup is fine.',
+  ]
+  it.each(kept)('keeps: %s', (text) => {
+    expect(requiredExperience(text)).toBeNull()
+  })
+})
+
+describe('requiredExperience — each bullet stands alone', () => {
+  it('a "preferred" in the next bullet does not cancel a requirement', () => {
+    const html = '<ul><li>2+ years experience in digital marketing</li><li>Experience with Figma preferred</li></ul>'
+    expect(requiredExperience(html)?.years).toBe(2)
+  })
+
+  it('a degree in a different bullet is not an alternative route (Kieser, Dec 2026)', () => {
+    const html =
+      '<p>You’ll Need</p><ul><li>Qualification in Event Management, Marketing, Communications, or a related field</li><li>1+ years of experience in a similar role</li></ul>'
+    expect(requiredExperience(html)?.years).toBe(1)
+  })
+
+  it('a degree offered as the other route in the same sentence still keeps the job', () => {
+    expect(requiredExperience('<li>Bachelor’s degree in Marketing or minimum 1 year experience</li>')).toBeNull()
+  })
+})
