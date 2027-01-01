@@ -28,6 +28,13 @@ import type { DraftEdit } from '../draft-edit'
 import { isListEmployer } from './list-employers'
 
 export const REJECT_REASONS = [
+  // Jan 2027 (MMSS filter review, docs/mmss/ROADMAP.md B3): specific
+  // reasons instead of one catch-all, so each decline says what to fix.
+  'wrong_duties',
+  'sales_heavy',
+  'wrong_hours_or_city',
+  // 'irrelevant' stays valid for history and the Recheck mapping; the menu
+  // no longer offers it.
   'irrelevant',
   'too_senior',
   'experience_required',

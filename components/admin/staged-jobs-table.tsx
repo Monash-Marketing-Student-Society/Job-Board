@@ -16,6 +16,7 @@ import {
 import { GridRow, IconActionButton, SelectCheckbox, softButtonClassName, headerLabelClassName } from './table'
 import { cn, formatDate, decodeHtmlEntities, toApplicationHref } from '@/lib/utils'
 import { RISK_REASON_HELP, riskReasonLabel } from '@/lib/sync/risk'
+import { byLongestWaiting, closingIsEstimated, waiting } from '@/lib/sync/review-age'
 
 /**
  * Synced jobs held for review (staged_jobs), shown under the human
@@ -53,16 +54,26 @@ export interface StagedJobRow {
 const STAGED_GRID_COLUMNS = 'grid-cols-[40px_minmax(0,1fr)_160px_112px_88px]'
 
 
+/**
+ * Every reason a decline can carry, with its label -- including ones the menu
+ * no longer offers, so past decisions stay readable (filter-review.tsx).
+ */
 export const REJECT_REASONS: Array<{ value: string; label: string }> = [
-  { value: 'irrelevant', label: 'Not relevant' },
+  { value: 'wrong_duties', label: 'Wrong duties' },
+  { value: 'sales_heavy', label: 'Sales-heavy' },
+  { value: 'experience_required', label: 'Work history required' },
   { value: 'too_senior', label: 'Too senior' },
-  { value: 'experience_required', label: 'Needs 1+ year’s experience' },
+  { value: 'wrong_hours_or_city', label: 'Wrong hours or city' },
+  { value: 'expired', label: 'Closed' },
+  { value: 'bad_link', label: 'Broken link' },
   { value: 'duplicate', label: 'Duplicate' },
-  { value: 'expired', label: 'Expired' },
   { value: 'employer_blocked', label: 'Employer blocked' },
-  { value: 'bad_link', label: 'Bad link' },
-  { value: 'other', label: 'Other' },
+  { value: 'other', label: 'Other (add a note)' },
+  { value: 'irrelevant', label: 'Not relevant (old reason)' },
 ]
+
+/** What the reject menu offers (Jan 2027, MMSS filter review B3): the catch-all is retired. */
+const REJECT_MENU = REJECT_REASONS.filter((r) => r.value !== 'irrelevant')
 
 /**
  * Chips that say nothing about THIS job: 'review_only_mode' is on every row
@@ -85,13 +96,54 @@ function RejectMenu({
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuLabel className="text-xs text-muted-foreground">{label}</DropdownMenuLabel>
-        {REJECT_REASONS.map((r) => (
+        {REJECT_MENU.map((r) => (
           <DropdownMenuItem key={r.value} onSelect={() => onReject(r.value)}>
             {r.label}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/**
+ * How long the job has waited (Jan 2027, MMSS filter review B3): amber past
+ * 24 hours (the backup reviewer takes it), red past 48 (unresolved). Nearly
+ * half the queue used to close before anyone looked.
+ */
+function WaitBadge({ createdAt }: { createdAt: string }) {
+  const { level, label } = waiting(createdAt)
+  const style =
+    level === 'unresolved'
+      ? 'bg-destructive/10 text-destructive'
+      : level === 'backup'
+        ? 'bg-warning/15 text-warning-foreground'
+        : 'bg-slate-100 text-slate-600'
+  const help =
+    level === 'unresolved'
+      ? 'Waiting over 48 hours: unresolved. Decide or note why it is held.'
+      : level === 'backup'
+        ? 'Waiting over 24 hours: the backup reviewer should pick this up.'
+        : 'Waiting time since it reached the queue.'
+  return (
+    <span
+      title={help}
+      suppressHydrationWarning
+      className={cn('inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium leading-5 tabular-nums', style)}
+    >
+      Waiting {label}
+    </span>
+  )
+}
+
+function ClosingDate({ closingAt, riskReasons }: { closingAt: string | null; riskReasons: string[] }) {
+  if (!closingAt) return <span className="text-muted-foreground/60">—</span>
+  const estimated = closingIsEstimated(riskReasons)
+  return (
+    <span className="text-muted-foreground" title={estimated ? 'Estimated (posted + 30 days): the ad gave no closing date' : 'Closing date stated in the ad'}>
+      {formatDate(closingAt)}
+      {estimated && ' est.'}
+    </span>
   )
 }
 
@@ -220,7 +272,8 @@ export function StagedJobsTable({ rows }: { rows: StagedJobRow[] }) {
   const [sourceFilter, setSourceFilter] = useState('all')
   const { confirm, dialog } = useConfirmDialog()
 
-  const remaining = rows.filter((r) => !hidden.has(r.id))
+  // Oldest first (Jan 2027): the job most likely to close before review is at the top.
+  const remaining = byLongestWaiting(rows.filter((r) => !hidden.has(r.id)))
   const sourceCounts = sourceOptions(remaining)
   // Falls back to all once the filtered source's last row has been actioned.
   const activeFilter = sourceCounts.some((s) => s.slug === sourceFilter) ? sourceFilter : 'all'
@@ -493,6 +546,9 @@ export function StagedJobsTable({ rows }: { rows: StagedJobRow[] }) {
                       <PostingLink url={job.url} title={title} />
                     </div>
                     {secondary && <p className="text-xs text-muted-foreground truncate">{secondary}</p>}
+                    <div className="mt-1.5">
+                      <WaitBadge createdAt={row.created_at} />
+                    </div>
                     <RiskChips reasons={row.risk_reasons} />
                   </div>
 
@@ -501,11 +557,7 @@ export function StagedJobsTable({ rows }: { rows: StagedJobRow[] }) {
                   </div>
 
                   <div className="px-3 py-3 flex items-center justify-end text-xs tabular-nums whitespace-nowrap">
-                    {job.closing_at ? (
-                      <span className="text-muted-foreground">{formatDate(job.closing_at)}</span>
-                    ) : (
-                      <span className="text-muted-foreground/60">—</span>
-                    )}
+                    <ClosingDate closingAt={job.closing_at} riskReasons={row.risk_reasons} />
                   </div>
 
                   <div className="px-3 py-3">
@@ -539,10 +591,11 @@ export function StagedJobsTable({ rows }: { rows: StagedJobRow[] }) {
                     </div>
                     <p className="text-xs text-muted-foreground">
                       {[job.company, job.location].filter(Boolean).join(' · ')}
-                      {job.closing_at && ` · Closes ${formatDate(job.closing_at)}`}
+                      {job.closing_at && ` · Closes ${formatDate(job.closing_at)}${closingIsEstimated(row.risk_reasons) ? ' est.' : ''}`}
                     </p>
-                    <div className="mt-1.5">
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
                       <SourceMark source={row.source} />
+                      <WaitBadge createdAt={row.created_at} />
                     </div>
                     <RiskChips reasons={row.risk_reasons} />
                   </div>
