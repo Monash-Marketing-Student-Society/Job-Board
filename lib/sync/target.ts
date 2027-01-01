@@ -311,6 +311,11 @@ function closesTooSoon(closingAt: string | null | undefined, now: Date): boolean
 }
 
 function levelGate(job: TargetInput): GateVerdict {
+  // A Manager title is out even on a graduate or intern listing ("Graduate
+  // Assistant Brand Manager"): the title is the job. Only the whole word in
+  // the title -- "brand management" as a discipline and a manager named in
+  // the description don't count (MMSS filter review, Jan 2027, R5).
+  if (/\bmanagers?\b/i.test(job.title)) return 'no'
   if (job.jobType === 'internship' || job.jobType === 'graduate') return 'yes'
   if (matchesAny(job.title, SENIORITY_REJECT_KEYWORDS)) return 'no'
   if (matchesAny(job.title, PASS_LEVEL_KEYWORDS)) return 'yes'

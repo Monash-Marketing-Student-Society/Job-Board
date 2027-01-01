@@ -348,3 +348,24 @@ describe('assessTarget — degree and technical skills', () => {
     expect(assessTarget(job({ description: '<li>Degree in business, marketing or engineering</li>' })).verdict).toBe('pass')
   })
 })
+
+// MMSS filter review, Jan 2027 (docs/mmss/ROADMAP.md B2, R5 / case M29).
+describe('assessTarget — a Manager title is out even on a program', () => {
+  it.each([
+    ['Graduate Assistant Brand Manager', 'graduate'],
+    ['Graduate Project Manager', 'graduate'],
+    ['Account Manager (JD STAR Graduate Program)', 'graduate'],
+    ['Social Media Manager Intern', 'internship'],
+  ] as const)('%s', (title, jobType) => {
+    expect(assessTarget(job({ title, jobType })).rule).toBe('too_senior_title')
+  })
+
+  it('brand management as a discipline stays', () => {
+    expect(assessTarget(job({ title: 'Brand Management Graduate Program', jobType: 'graduate' })).verdict).not.toBe('reject')
+  })
+
+  it('a manager named in the description does not count', () => {
+    const description = '<p>You will report to our Marketing Manager and support campaigns.</p>'
+    expect(assessTarget(job({ title: 'Marketing Intern', jobType: 'internship', description })).verdict).not.toBe('reject')
+  })
+})
